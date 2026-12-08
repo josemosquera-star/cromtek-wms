@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bodega Cromtek</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14324a">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+  :root { --azul:#14324a; --azul2:#1f5a85; --gris:#f2f4f6; --borde:#d6dbe0; --ok:#1b7f4b; --mal:#b3261e; --txt:#1c2733; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--txt); background:var(--gris); font-size:16px; }
+  header { background:var(--azul); color:#fff; padding:12px 16px; display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; z-index:5; }
+  header b { font-size:18px; }
+  header small { opacity:.8; }
+  nav { display:flex; overflow-x:auto; background:#fff; border-bottom:1px solid var(--borde); position:sticky; top:48px; z-index:4; }
+  nav button { flex:1 0 auto; border:0; background:none; padding:12px 14px; font-size:15px; color:#556; border-bottom:3px solid transparent; }
+  nav button.on { color:var(--azul); border-bottom-color:var(--azul2); font-weight:600; }
+  main { padding:14px; max-width:760px; margin:0 auto; }
+  .card { background:#fff; border:1px solid var(--borde); border-radius:10px; padding:14px; margin-bottom:12px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  label { display:block; font-size:13px; color:#556; margin:10px 0 4px; }
+  input, select, textarea { width:100%; padding:11px; font-size:16px; border:1px solid var(--borde); border-radius:8px; background:#fff; }
+  .fila { display:flex; gap:8px; align-items:flex-end; }
+  .fila > * { flex:1; }
+  .fila > .chico { flex:0 0 90px; }
+  button.p { background:var(--azul2); color:#fff; border:0; border-radius:8px; padding:12px 16px; font-size:16px; font-weight:600; width:100%; margin-top:12px; }
+  button.s { background:#fff; color:var(--azul2); border:1px solid var(--azul2); border-radius:8px; padding:10px 14px; font-size:15px; }
+  button:disabled { opacity:.5; }
+  .res { border-top:1px solid var(--borde); }
+  .item { padding:10px 2px; border-bottom:1px solid var(--borde); cursor:pointer; }
+  .item:active { background:#eef3f8; }
+  .sku { font-weight:600; font-family: ui-monospace, Menlo, monospace; font-size:14px; }
+  .desc { font-size:14px; color:#445; }
+  .num { font-weight:700; font-variant-numeric: tabular-nums; }
+  .pill { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; background:#e8eef4; color:var(--azul); margin-left:6px; }
+  .pill.mal { background:#fbe9e7; color:var(--mal); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { padding:8px 4px; border-bottom:1px solid var(--borde); text-align:left; vertical-align:top; }
+  th { font-size:12px; color:#667; font-weight:600; }
+  td.n, th.n { text-align:right; }
+  .msg { padding:10px 12px; border-radius:8px; margin:10px 0; font-size:15px; }
+  .msg.ok { background:#e6f4ec; color:var(--ok); }
+  .msg.err { background:#fbe9e7; color:var(--mal); }
+  .msg.info { background:#e8eef4; color:var(--azul); }
+  .linea { border:1px solid var(--borde); border-radius:8px; padding:10px; margin:8px 0; }
+  .linea.hecha { opacity:.55; }
+  .seg { display:flex; gap:6px; margin-top:6px; }
+  .seg button { flex:1; padding:9px; border:1px solid var(--borde); background:#fff; border-radius:8px; font-size:14px; }
+  .seg button.on { background:var(--azul2); color:#fff; border-color:var(--azul2); }
+  .oculto { display:none !important; }
+  .picker { position:relative; }
+  .lista { position:absolute; left:0; right:0; background:#fff; border:1px solid var(--borde); border-radius:8px; max-height:300px; overflow:auto; z-index:10; box-shadow:0 6px 18px rgba(0,0,0,.12); }
+  .lista .item { padding:10px; }
+  .muted { color:#778; font-size:13px; }
+  #login { max-width:380px; margin:40px auto; }
+</style>
+</head>
+<body>
+<header><b>Bodega Cromtek</b><small id="quien"></small></header>
+<nav id="nav" class="oculto"></nav>
+<main>
+  <div id="login" class="card oculto">
+    <h2>Entrar</h2>
+    <label>Correo</label><input id="lg-email" type="email" autocomplete="username">
+    <label>Clave</label><input id="lg-clave" type="password" autocomplete="current-password">
+    <button class="p" id="lg-btn">Entrar</button>
+    <div id="lg-msg"></div>
+  </div>
+  <div id="vista"></div>
+</main>
+
+<script>
+const SUPA_URL = 'https://dihnxakgnlcgcepjukxy.supabase.co';
+const SUPA_KEY = 'sb_publishable_nIt3fDf5ugAg6bfWsSBoSQ_BngtuFcD';
+const sb = supabase.createClient(SUPA_URL, SUPA_KEY);
+let UBIC = [];      // [{codigo,bodega,tipo}]
+let YO = null;
+
+const $ = s => document.querySelector(s);
+const h = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => Number(n ?? 0).toLocaleString('es-CL', {maximumFractionDigits: 2});
+function msg(el, tipo, texto) { el.innerHTML = `<div class="msg ${tipo}">${h(texto)}</div>`; }
+async function rpc(fn, args) {
+  const { data, error } = await sb.rpc(fn, args || {});
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/* ---------- selector de ubicación (lista buscable) ---------- */
+function opcionesUbic(filtroTipo) {
+  return UBIC.filter(u => !filtroTipo || filtroTipo.includes(u.tipo));
+}
+function pickerUbic(id, placeholder, valor) {
+  return `<div class="picker"><input id="${id}" placeholder="${placeholder || 'Ubicación (escribe para buscar)'}" autocomplete="off" value="${h(valor || '')}" data-ubic="1"><div class="lista oculto"></div></div>`;
+}
+function activarPickers(raiz) {
+  raiz.querySelectorAll('input[data-ubic]').forEach(inp => {
+    const lista = inp.nextElementSibling;
+    const pintar = () => {
+      const q = inp.value.trim().toLowerCase();
+      const ops = UBIC.filter(u => !q || u.codigo.toLowerCase().includes(q) || u.bodega.toLowerCase().includes(q)).slice(0, 60);
+      lista.innerHTML = ops.map(u => `<div class="item" data-v="${h(u.codigo)}">${h(u.codigo)} <span class="muted">· ${h(u.bodega)}</span></div>`).join('') || '<div class="item muted">Sin resultados</div>';
+      lista.classList.remove('oculto');
+    };
+    inp.addEventListener('focus', pintar);
+    inp.addEventListener('input', pintar);
+    inp.addEventListener('blur', () => setTimeout(() => lista.classList.add('oculto'), 180));
+    lista.addEventListener('mousedown', e => {
+      const it = e.target.closest('[data-v]'); if (!it) return;
+      inp.value = it.dataset.v; lista.classList.add('oculto'); inp.dispatchEvent(new Event('change'));
+    });
+  });
+}
+function ubicValida(v) { return UBIC.some(u => u.codigo === v); }
+
+/* ---------- selector de producto ---------- */
+function pickerProd(id) {
+  return `<div class="picker"><input id="${id}" placeholder="Código, descripción o P/N" autocomplete="off" data-prod="1"><div class="lista oculto"></div></div>`;
+}
+function activarProd(raiz, alElegir) {
+  raiz.querySelectorAll('input[data-prod]').forEach(inp => {
+    const lista = inp.nextElementSibling; let t = null;
+    inp.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        const q = inp.value.trim(); if (q.length < 2) { lista.classList.add('oculto'); return; }
+        try {
+          const r = await rpc('wms_buscar', { q });
+          lista.innerHTML = r.map(p => `<div class="item" data-v="${h(p.sku)}"><span class="sku">${h(p.sku)}</span> <span class="pill">${fmt(p.stock)}</span>${p.descontinuado ? '<span class="pill mal">descontinuado</span>' : ''}<div class="desc">${h(p.descripcion)}${p.pn_fabricante ? ' · P/N ' + h(p.pn_fabricante) : ''}</div></div>`).join('') || '<div class="item muted">Sin resultados</div>';
+          lista.classList.remove('oculto');
+          lista._datos = r;
+        } catch (e) { lista.innerHTML = `<div class="item muted">${h(e.message)}</div>`; lista.classList.remove('oculto'); }
+      }, 250);
+    });
+    inp.addEventListener('blur', () => setTimeout(() => lista.classList.add('oculto'), 180));
+    lista.addEventListener('mousedown', e => {
+      const it = e.target.closest('[data-v]'); if (!it) return;
+      const p = (lista._datos || []).find(x => x.sku === it.dataset.v);
+      inp.value = it.dataset.v; inp.dataset.sku = it.dataset.v; lista.classList.add('oculto');
+      alElegir && alElegir(p);
+    });
+  });
+}
+
+/* ---------- consulta Laudus (asíncrona) ---------- */
+async function pedirLaudus(fn, args, elMsg) {
+  const id = await rpc(fn, args);
+  for (let i = 0; i < 30; i++) {           // hasta ~60 s
+    msg(elMsg, 'info', `Consultando Laudus… (${i * 2} s)`);
+    await new Promise(r => setTimeout(r, 2000));
+    const r = await rpc('wms_laudus_leer', { p_pedido: id });
+    if (r.estado === 'ok') { elMsg.innerHTML = ''; return r; }
+    if (r.estado === 'error') throw new Error(r.error || 'Error en Laudus');
+  }
+  throw new Error('Laudus no respondió (el agente puede estar apagado). Puedes ingresar las líneas a mano.');
+}
+
+/* =================== VISTAS =================== */
+const VISTAS = {
+  stock: { t: 'Stock', f: vStock },
+  recibir: { t: 'Recibir', f: vRecibir },
+  guardar: { t: 'Guardar', f: vGuardar },
+  despachar: { t: 'Despachar', f: vDespachar },
+  mover: { t: 'Mover', f: vMover },
+  ajustar: { t: 'Ajustar', f: vAjustar },
+  historial: { t: 'Historial', f: vHistorial },
+};
+function ir(k) {
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  $('#vista').innerHTML = '';
+  VISTAS[k].f($('#vista'));
+  location.hash = k;
+}
+
+/* ---- Stock ---- */
+function vStock(v) {
+  v.innerHTML = `
+  <div class="card"><h2>Buscar producto</h2>${pickerProd('st-prod')}<div id="st-res"></div></div>
+  <div class="card"><h2>¿Qué hay en una ubicación?</h2>${pickerUbic('st-ubic')}<div id="st-ures"></div></div>`;
+  activarPickers(v);
+  activarProd(v, async p => {
+    const r = await rpc('wms_stock_sku', { p_sku: p.sku });
+    const tot = r.reduce((a, x) => a + Number(x.cantidad), 0);
+    $('#st-res').innerHTML = `<p><span class="sku">${h(p.sku)}</span><br><span class="desc">${h(p.descripcion)}</span></p>` +
+      (r.length ? `<table><tr><th>Ubicación</th><th>UA</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td>${h(x.ubicacion)}<div class="muted">${h(x.bodega)}</div></td><td>${h(x.ua)}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="n num">${fmt(tot)}</td></tr></table>` : '<p class="muted">Sin stock en bodega.</p>');
+  });
+  $('#st-ubic').addEventListener('change', async e => {
+    const u = e.target.value; if (!ubicValida(u)) return;
+    const r = await rpc('wms_stock_ubicacion', { p_ubic: u });
+    $('#st-ures').innerHTML = r.length ? `<table><tr><th>Código</th><th>UA</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td><span class="sku">${h(x.sku)}</span><div class="desc">${h(x.descripcion)}</div></td><td>${h(x.ua)}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}</table>` : '<p class="muted">Vacía.</p>';
+  });
+}
+
+/* ---- Recibir (por PO) ---- */
+function vRecibir(v) {
+  let lineas = [];
+  v.innerHTML = `
+  <div class="card"><h2>Recibir una PO</h2>
+    <div class="fila"><div><label>Número de PO</label><input id="rc-po" inputmode="numeric"></div><div class="chico"><button class="s" id="rc-cargar">Cargar</button></div></div>
+    <div id="rc-msg"></div><div id="rc-cab"></div><div id="rc-lineas"></div>
+    <details><summary class="muted">Agregar línea a mano</summary>${pickerProd('rc-prod')}</details>
+    <button class="p oculto" id="rc-ok">Confirmar recepción</button>
+    <div id="rc-fin"></div>
+  </div>`;
+  const pintar = () => {
+    $('#rc-lineas').innerHTML = lineas.map((l, i) => `
+      <div class="linea ${l.pendiente === 0 && l.cant === 0 ? 'hecha' : ''}">
+        <span class="sku">${h(l.sku)}</span>${l.pedido != null ? ` <span class="pill">PO ${fmt(l.pedido)} · ya recibido ${fmt(l.hecho)}</span>` : ' <span class="pill">a mano</span>'}
+        <div class="desc">${h(l.descripcion)}</div>
+        <div class="fila"><div><label>Llegó</label><input type="number" min="0" step="any" value="${l.cant}" data-i="${i}" data-c="cant"></div></div>
+        <div class="seg"><button data-i="${i}" data-d="stock" class="${l.destino === 'stock' ? 'on' : ''}">Stock</button><button data-i="${i}" data-d="crossdock" class="${l.destino === 'crossdock' ? 'on' : ''}">Cross dock</button></div>
+      </div>`).join('');
+    $('#rc-ok').classList.toggle('oculto', !lineas.length);
+  };
+  v.addEventListener('input', e => { if (e.target.dataset.c) lineas[e.target.dataset.i].cant = Number(e.target.value || 0); });
+  v.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { lineas[b.dataset.i].destino = b.dataset.d; pintar(); } });
+  $('#rc-cargar').onclick = async () => {
+    const po = parseInt($('#rc-po').value); if (!po) return;
+    $('#rc-fin').innerHTML = '';
+    try {
+      const r = await pedirLaudus('wms_laudus_oc', { p_po: po }, $('#rc-msg'));
+      $('#rc-cab').innerHTML = `<p class="muted">${h(r.contraparte || '')} · ${h(r.fecha || '')}</p>`;
+      lineas = r.lineas.map(l => ({ sku: l.sku, descripcion: l.descripcion, pedido: l.cantidad, hecho: l.hecho, pendiente: l.pendiente, cant: l.pendiente, destino: 'stock' }));
+      pintar();
+    } catch (e) { msg($('#rc-msg'), 'err', e.message); }
+  };
+  activarProd(v, p => { lineas.push({ sku: p.sku, descripcion: p.descripcion, pedido: null, cant: 1, destino: 'stock' }); $('#rc-prod').value = ''; pintar(); });
+  $('#rc-ok').onclick = async () => {
+    const po = $('#rc-po').value.trim();
+    if (!po) { msg($('#rc-fin'), 'err', 'Falta el número de PO'); return; }
+    const env = lineas.filter(l => l.cant > 0).map(l => ({ sku: l.sku, cantidad: l.cant, destino: l.destino }));
+    if (!env.length) { msg($('#rc-fin'), 'err', 'Ninguna línea tiene cantidad'); return; }
+    $('#rc-ok').disabled = true;
+    try {
+      const r = await rpc('wms_recepcion', { p_po: po, p_lineas: env });
+      msg($('#rc-fin'), 'ok', `Recepción registrada: ${r.lineas} líneas. Lo de stock quedó en "Recepcion" (guárdalo en "Guardar"); lo de cross dock en "Despacho - Erick".`);
+      lineas = []; pintar();
+    } catch (e) { msg($('#rc-fin'), 'err', e.message); }
+    $('#rc-ok').disabled = false;
+  };
+}
+
+/* ---- Guardar (desde Recepcion a estantes) ---- */
+async function vGuardar(v) {
+  v.innerHTML = `<div class="card"><h2>Guardar lo recibido</h2><p class="muted">Lo que está en "Recepcion". Puedes repartir un código en varias ubicaciones: guarda una parte, y vuelve a guardar el resto.</p><div id="gd-lista">Cargando…</div><div id="gd-msg"></div></div>`;
+  const cargar = async () => {
+    const r = await rpc('wms_stock_ubicacion', { p_ubic: 'Recepcion' });
+    $('#gd-lista').innerHTML = r.length ? r.map((x, i) => `
+      <div class="linea"><span class="sku">${h(x.sku)}</span> <span class="pill">${fmt(x.cantidad)} en Recepcion</span><div class="desc">${h(x.descripcion)}</div>
+        <div class="fila"><div>${pickerUbic('gd-u' + i, 'Guardar en…')}</div><div class="chico"><input type="number" min="0" step="any" id="gd-c${i}" value="${x.cantidad}"></div></div>
+        <button class="s" style="margin-top:8px;width:100%" data-g="${i}" data-sku="${h(x.sku)}" data-ua="${h(x.ua)}">Guardar</button></div>`).join('') : '<p class="muted">No hay nada pendiente de guardar.</p>';
+    activarPickers(v);
+  };
+  v.onclick = async e => {
+    const b = e.target.closest('[data-g]'); if (!b) return;
+    const i = b.dataset.g, u = $('#gd-u' + i).value.trim(), c = Number($('#gd-c' + i).value);
+    if (!ubicValida(u)) { msg($('#gd-msg'), 'err', 'Elige una ubicación de la lista'); return; }
+    b.disabled = true;
+    try { await rpc('wms_mover', { p_sku: b.dataset.sku, p_desde: 'Recepcion', p_hacia: u, p_cantidad: c, p_ua: b.dataset.ua }); msg($('#gd-msg'), 'ok', `${b.dataset.sku}: ${fmt(c)} guardado en ${u}`); await cargar(); }
+    catch (er) { msg($('#gd-msg'), 'err', er.message); b.disabled = false; }
+  };
+  await cargar();
+}
+
+/* ---- Despachar (por NV, todo o nada) ---- */
+function vDespachar(v) {
+  let lineas = [];
+  v.innerHTML = `
+  <div class="card"><h2>Despachar una NV</h2>
+    <div class="fila"><div><label>Número de NV</label><input id="dp-nv" inputmode="numeric"></div><div class="chico"><button class="s" id="dp-cargar">Cargar</button></div></div>
+    <div id="dp-msg"></div><div id="dp-cab"></div><div id="dp-lineas"></div>
+    <details><summary class="muted">Agregar línea a mano</summary>${pickerProd('dp-prod')}</details>
+    <label>Nota (opcional)</label><input id="dp-nota" placeholder="Guía, transportista, etc.">
+    <button class="p oculto" id="dp-ok">Confirmar despacho</button>
+    <div id="dp-fin"></div>
+  </div>`;
+  const pintar = () => {
+    $('#dp-lineas').innerHTML = lineas.map((l, i) => {
+      const ops = (l.stock || []).map(s => `<option value="${h(s.ubicacion)}|${h(s.ua)}" ${l.desde === s.ubicacion + '|' + s.ua ? 'selected' : ''}>${h(s.ubicacion)}${s.ua ? ' · ' + h(s.ua) : ''} (${fmt(s.cantidad)})</option>`).join('');
+      return `<div class="linea"><span class="sku">${h(l.sku)}</span>${l.pedido != null ? ` <span class="pill">NV ${fmt(l.pedido)} · ya despachado ${fmt(l.hecho)}</span>` : ''}
+        <div class="desc">${h(l.descripcion)}</div>
+        <div class="fila"><div><label>Sacar de</label><select data-i="${i}" data-c="desde"><option value="">— elegir —</option>${ops}</select></div>
+        <div class="chico"><label>Cant.</label><input type="number" min="0" step="any" value="${l.cant}" data-i="${i}" data-c="cant"></div></div>
+        ${!ops ? '<div class="msg err">Sin stock en el WMS para este código</div>' : ''}</div>`;
+    }).join('');
+    $('#dp-ok').classList.toggle('oculto', !lineas.length);
+  };
+  v.addEventListener('change', e => { const c = e.target.dataset.c; if (c) lineas[e.target.dataset.i][c] = c === 'cant' ? Number(e.target.value || 0) : e.target.value; });
+  $('#dp-cargar').onclick = async () => {
+    const nv = parseInt($('#dp-nv').value); if (!nv) return;
+    $('#dp-fin').innerHTML = '';
+    try {
+      const r = await pedirLaudus('wms_laudus_nv', { p_nv: nv }, $('#dp-msg'));
+      $('#dp-cab').innerHTML = `<p class="muted">${h(r.contraparte || '')} · ${h(r.fecha || '')}</p>`;
+      lineas = r.lineas.map(l => {
+        const s = l.stock || [];
+        const pref = s.find(x => !x.ua && Number(x.cantidad) >= l.pendiente) || s[0];
+        return { sku: l.sku, descripcion: l.descripcion, pedido: l.cantidad, hecho: l.hecho, cant: l.pendiente, stock: s, desde: pref ? pref.ubicacion + '|' + pref.ua : '' };
+      });
+      pintar();
+    } catch (e) { msg($('#dp-msg'), 'err', e.message); }
+  };
+  activarProd(v, async p => {
+    const s = await rpc('wms_stock_sku', { p_sku: p.sku });
+    lineas.push({ sku: p.sku, descripcion: p.descripcion, pedido: null, cant: 1, stock: s.map(x => ({ ubicacion: x.ubicacion, ua: x.ua, cantidad: x.cantidad })), desde: s[0] ? s[0].ubicacion + '|' + s[0].ua : '' });
+    $('#dp-prod').value = ''; pintar();
+  });
+  $('#dp-ok').onclick = async () => {
+    const nv = $('#dp-nv').value.trim();
+    if (!nv) { msg($('#dp-fin'), 'err', 'Falta el número de NV'); return; }
+    const env = lineas.filter(l => l.cant > 0);
+    if (env.some(l => !l.desde)) { msg($('#dp-fin'), 'err', 'Elige de dónde sacar cada línea'); return; }
+    if (!env.length) { msg($('#dp-fin'), 'err', 'Ninguna línea tiene cantidad'); return; }
+    $('#dp-ok').disabled = true;
+    try {
+      const r = await rpc('wms_despacho', { p_nv: nv, p_nota: $('#dp-nota').value || null,
+        p_lineas: env.map(l => { const [d, ua] = l.desde.split('|'); return { sku: l.sku, desde: d, ua: ua || '', cantidad: l.cant }; }) });
+      msg($('#dp-fin'), 'ok', `NV ${nv} despachada: ${r.lineas} líneas descontadas del stock.`);
+      lineas = []; pintar();
+    } catch (e) { msg($('#dp-fin'), 'err', 'No se despachó nada: ' + e.message); }
+    $('#dp-ok').disabled = false;
+  };
+}
+
+/* ---- Mover ---- */
+function vMover(v) {
+  let prod = null;
+  v.innerHTML = `<div class="card"><h2>Mover entre ubicaciones</h2>
+    <label>Producto</label>${pickerProd('mv-prod')}
+    <label>Desde</label><select id="mv-desde"><option value="">— elige el producto —</option></select>
+    <label>Hacia</label>${pickerUbic('mv-hacia')}
+    <label>Cantidad</label><input id="mv-cant" type="number" min="0" step="any">
+    <button class="p" id="mv-ok">Mover</button><div id="mv-msg"></div></div>`;
+  activarPickers(v);
+  activarProd(v, async p => {
+    prod = p;
+    const s = await rpc('wms_stock_sku', { p_sku: p.sku });
+    $('#mv-desde').innerHTML = s.length ? s.map(x => `<option value="${h(x.ubicacion)}|${h(x.ua)}">${h(x.ubicacion)}${x.ua ? ' · ' + h(x.ua) : ''} (${fmt(x.cantidad)})</option>`).join('') : '<option value="">Sin stock</option>';
+  });
+  $('#mv-ok').onclick = async () => {
+    const [d, ua] = ($('#mv-desde').value || '').split('|'), ha = $('#mv-hacia').value.trim(), c = Number($('#mv-cant').value);
+    if (!prod || !d) { msg($('#mv-msg'), 'err', 'Elige producto y origen'); return; }
+    if (!ubicValida(ha)) { msg($('#mv-msg'), 'err', 'Elige un destino de la lista'); return; }
+    try { await rpc('wms_mover', { p_sku: prod.sku, p_desde: d, p_hacia: ha, p_cantidad: c, p_ua: ua || '' }); msg($('#mv-msg'), 'ok', `Movido: ${fmt(c)} de ${prod.sku}, ${d} → ${ha}`); vMover(v); msg($('#mv-msg'), 'ok', `Movido: ${fmt(c)} de ${prod.sku}, ${d} → ${ha}`); }
+    catch (e) { msg($('#mv-msg'), 'err', e.message); }
+  };
+}
+
+/* ---- Ajustar ---- */
+function vAjustar(v) {
+  let prod = null;
+  v.innerHTML = `<div class="card"><h2>Ajustar stock</h2><p class="muted">Indica cuánto hay físicamente. El sistema registra la diferencia con tu nombre y el motivo.</p>
+    <label>Producto</label>${pickerProd('aj-prod')}
+    <div id="aj-actual" class="muted"></div>
+    <label>Ubicación</label>${pickerUbic('aj-ubic')}
+    <label>UA (solo si aplica)</label><input id="aj-ua">
+    <label>Cantidad contada</label><input id="aj-cant" type="number" min="0" step="any">
+    <label>Motivo</label><select id="aj-mot"><option value="">— elegir —</option><option>Conteo físico</option><option>Producto dañado / vencido</option><option>Error de registro anterior</option><option>Encontrado en bodega</option><option>Otro</option></select>
+    <input id="aj-det" placeholder="Detalle (obligatorio si es Otro)" style="margin-top:6px">
+    <button class="p" id="aj-ok">Registrar ajuste</button><div id="aj-msg"></div></div>`;
+  activarPickers(v);
+  activarProd(v, async p => {
+    prod = p;
+    const s = await rpc('wms_stock_sku', { p_sku: p.sku });
+    $('#aj-actual').innerHTML = s.length ? 'Hoy: ' + s.map(x => `${h(x.ubicacion)}${x.ua ? ' · ' + h(x.ua) : ''}: <b>${fmt(x.cantidad)}</b>`).join(' · ') : 'Hoy no tiene stock en el WMS.';
+  });
+  $('#aj-ok').onclick = async () => {
+    const u = $('#aj-ubic').value.trim(), c = $('#aj-cant').value, m = $('#aj-mot').value, d = $('#aj-det').value.trim();
+    if (!prod) { msg($('#aj-msg'), 'err', 'Elige el producto'); return; }
+    if (!ubicValida(u)) { msg($('#aj-msg'), 'err', 'Elige una ubicación de la lista'); return; }
+    if (c === '' || !m || (m === 'Otro' && !d)) { msg($('#aj-msg'), 'err', 'Falta cantidad o motivo'); return; }
+    try {
+      const r = await rpc('wms_ajustar', { p_sku: prod.sku, p_ubic: u, p_contado: Number(c), p_motivo: d ? `${m}: ${d}` : m, p_ua: $('#aj-ua').value.trim() });
+      msg($('#aj-msg'), r.cambio == 0 ? 'info' : 'ok', r.cambio == 0 ? 'Ya estaba correcto; no se registró nada.' : `Ajuste registrado: ${fmt(r.antes)} → ${fmt(r.ahora)} (${r.cambio > 0 ? '+' : ''}${fmt(r.cambio)})`);
+    } catch (e) { msg($('#aj-msg'), 'err', e.message); }
+  };
+}
+
+/* ---- Historial ---- */
+function vHistorial(v) {
+  v.innerHTML = `<div class="card"><h2>Movimientos</h2>
+    <div class="fila"><div><label>Código</label>${pickerProd('hs-prod')}</div><div><label>o documento (PO / NV)</label><input id="hs-doc" inputmode="numeric"></div></div>
+    <button class="s" id="hs-ver" style="margin-top:8px">Ver</button>
+    <div id="hs-res" style="margin-top:10px"></div></div>`;
+  let sku = null;
+  activarProd(v, p => { sku = p.sku; ver(); });
+  const ver = async () => {
+    const doc = $('#hs-doc').value.trim() || null;
+    const r = await rpc('wms_movimientos', { p_sku: doc ? null : sku, p_doc: doc, p_limite: 200 });
+    $('#hs-res').innerHTML = r.length ? `<table><tr><th>Fecha</th><th>Qué</th><th class="n">Cant.</th></tr>${r.map(m => `<tr><td>${new Date(m.creado).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}<div class="muted">${h(m.usuario)}</div></td><td><b>${h(m.tipo)}</b> <span class="sku">${h(m.sku)}</span><div class="muted">${h(m.desde || '—')} → ${h(m.hacia || '—')}${m.ua ? ' · ' + h(m.ua) : ''}${m.doc ? ' · ' + h(m.doc) : ''}</div>${m.motivo ? `<div class="muted">${h(m.motivo)}</div>` : ''}</td><td class="n num">${fmt(m.cantidad)}</td></tr>`).join('')}</table>` : '<p class="muted">Sin movimientos.</p>';
+  };
+  $('#hs-ver').onclick = () => { if ($('#hs-doc').value.trim()) sku = null; ver(); };
+  ver();
+}
+
+/* =================== INICIO =================== */
+async function arrancar() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { $('#login').classList.remove('oculto'); $('#nav').classList.add('oculto'); $('#vista').innerHTML = ''; $('#quien').textContent = ''; return; }
+  try {
+    YO = await rpc('wms_yo');
+    if (!YO) throw new Error('Tu usuario no está habilitado en el WMS');
+    UBIC = await rpc('wms_ubicaciones');
+  } catch (e) { $('#login').classList.remove('oculto'); msg($('#lg-msg'), 'err', e.message); await sb.auth.signOut(); return; }
+  $('#login').classList.add('oculto');
+  $('#quien').innerHTML = `${h(YO.nombre)} · <a href="#" id="salir" style="color:#cfe">salir</a>`;
+  $('#salir').onclick = async e => { e.preventDefault(); await sb.auth.signOut(); arrancar(); };
+  const nav = $('#nav'); nav.classList.remove('oculto');
+  nav.innerHTML = Object.entries(VISTAS).map(([k, x]) => `<button data-k="${k}">${x.t}</button>`).join('');
+  nav.onclick = e => { const b = e.target.closest('button'); if (b) ir(b.dataset.k); };
+  ir(VISTAS[location.hash.slice(1)] ? location.hash.slice(1) : 'stock');
+}
+$('#lg-btn').onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({ email: $('#lg-email').value.trim(), password: $('#lg-clave').value });
+  if (error) { msg($('#lg-msg'), 'err', 'Correo o clave incorrectos'); return; }
+  $('#lg-msg').innerHTML = ''; arrancar();
+};
+$('#lg-clave').addEventListener('keydown', e => { if (e.key === 'Enter') $('#lg-btn').click(); });
+arrancar();
+</script>
+</body>
+</html>
