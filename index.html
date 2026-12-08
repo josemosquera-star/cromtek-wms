@@ -201,23 +201,25 @@ function vStock(v) {
   v.innerHTML = `
   <div class="card"><h2>Buscar producto</h2>${pickerProd('st-prod')}<div id="st-res"></div></div>
   <div class="card"><h2>¿Qué hay en una ubicación?</h2>${pickerUbic('st-ubic')}<div id="st-ures"></div></div>
-  <div class="card"><h2>¿Qué hay en una caja?</h2><div class="fila"><div><input id="st-caja" placeholder="UA1000171 o código de barras"></div><div class="chico"><button class="s" id="st-cver">Ver</button></div></div><div id="st-cres"></div></div>`;
+  <div class="card"><h2>Parciales separadas por NV</h2><div id="st-parc" class="muted">Cargando…</div></div>
+  <div class="card"><h2>¿Qué hay en una caja?</h2><div class="fila"><div><input id="st-caja" placeholder="UA1000171, NV11283-1 o código de barras"></div><div class="chico"><button class="s" id="st-cver">Ver</button></div></div><div id="st-cres"></div></div>`;
   const verCaja = async () => {
     const r = await rpc('wms_caja', { p_caja: $('#st-caja').value });
     $('#st-cres').innerHTML = !r ? '<p class="muted">Esa caja no existe.</p>' : (r.contenido.length ? `<p>Caja <b>${h(r.caja)}</b> en <b>${h(r.ubicaciones.join(', '))}</b></p><table><tr><th>Código</th><th class="n">Cant.</th></tr>${r.contenido.map(x => `<tr><td><span class="sku">${h(x.sku)}</span><div class="desc">${h(x.descripcion)}</div></td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}</table>` : `<p class="muted">Caja ${h(r.caja)} vacía.</p>`);
   };
+  rpc('wms_parciales', {}).then(r => { $('#st-parc').innerHTML = r.length ? `<table><tr><th>Parcial</th><th>Cliente</th><th>Dónde</th><th class="n">Uds.</th></tr>${r.map(x => `<tr><td><b>${h(x.caja)}</b></td><td>${h(x.cliente || '')}</td><td>${h(x.ubicacion)}</td><td class="n num">${fmt(x.unidades)}</td></tr>`).join('')}</table>` : 'No hay nada separado.'; });
   $('#st-cver').onclick = verCaja; $('#st-caja').addEventListener('keydown', e => { if (e.key === 'Enter') verCaja(); });
   activarPickers(v);
   activarProd(v, async p => {
     const r = await rpc('wms_stock_sku', { p_sku: p.sku });
     const tot = r.reduce((a, x) => a + Number(x.cantidad), 0);
     $('#st-res').innerHTML = `<p><span class="sku">${h(p.sku)}</span><br><span class="desc">${h(p.descripcion)}</span></p>` +
-      (r.length ? `<table><tr><th>Ubicación</th><th>Caja</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td>${h(x.ubicacion)}<div class="muted">${h(x.bodega)}</div></td><td>${h(x.ua)}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="n num">${fmt(tot)}</td></tr></table>` : '<p class="muted">Sin stock en bodega.</p>');
+      (r.length ? `<table><tr><th>Ubicación</th><th>Caja</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td>${h(x.ubicacion)}<div class="muted">${h(x.bodega)}</div></td><td>${h(x.caja || '')}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="n num">${fmt(tot)}</td></tr></table>` : '<p class="muted">Sin stock en bodega.</p>');
   });
   $('#st-ubic').addEventListener('change', async e => {
     const u = e.target.value; if (!ubicValida(u)) return;
     const r = await rpc('wms_stock_ubicacion', { p_ubic: u });
-    $('#st-ures').innerHTML = r.length ? `<table><tr><th>Código</th><th>Caja</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td><span class="sku">${h(x.sku)}</span><div class="desc">${h(x.descripcion)}</div></td><td>${h(x.ua)}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}</table>` : '<p class="muted">Vacía.</p>';
+    $('#st-ures').innerHTML = r.length ? `<table><tr><th>Código</th><th>Caja</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td><span class="sku">${h(x.sku)}</span><div class="desc">${h(x.descripcion)}</div></td><td>${h(x.caja || '')}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}</table>` : '<p class="muted">Vacía.</p>';
   });
 }
 
@@ -239,11 +241,12 @@ function vRecibir(v) {
         <div class="desc">${h(l.descripcion)}</div>
         <div class="fila"><div><label>Llegó</label><input type="number" min="0" step="any" value="${l.cant}" data-i="${i}" data-c="cant"></div></div>
         <div class="seg"><button data-i="${i}" data-d="stock" class="${l.destino === 'stock' ? 'on' : ''}">Stock</button><button data-i="${i}" data-d="crossdock" class="${l.destino === 'crossdock' ? 'on' : ''}">Cross dock</button></div>
+        ${l.destino === 'crossdock' ? `<div class="fila"><div><label>NV del cross dock</label><input inputmode="numeric" value="${h(l.nv || '')}" data-i="${i}" data-c="nv"></div></div>` : ''}
       </div>`).join('');
     $('#rc-ok').classList.toggle('oculto', !lineas.length);
   };
-  v.addEventListener('input', e => { if (e.target.dataset.c) lineas[e.target.dataset.i].cant = Number(e.target.value || 0); });
-  v.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { lineas[b.dataset.i].destino = b.dataset.d; pintar(); } });
+  v.addEventListener('input', e => { const c = e.target.dataset.c; if (!c) return; if (c === 'nv') lineas[e.target.dataset.i].nv = e.target.value.trim(); else lineas[e.target.dataset.i].cant = Number(e.target.value || 0); });
+  v.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { const l = lineas[b.dataset.i]; l.destino = b.dataset.d; if (l.destino === 'crossdock' && !l.nv) l.nv = (lineas.find(x => x.nv) || {}).nv || ''; pintar(); } });
   $('#rc-cargar').onclick = async () => {
     const po = parseInt($('#rc-po').value); if (!po) return;
     $('#rc-fin').innerHTML = '';
@@ -258,12 +261,13 @@ function vRecibir(v) {
   $('#rc-ok').onclick = async () => {
     const po = $('#rc-po').value.trim();
     if (!po) { msg($('#rc-fin'), 'err', 'Falta el número de PO'); return; }
-    const env = lineas.filter(l => l.cant > 0).map(l => ({ sku: l.sku, cantidad: l.cant, destino: l.destino }));
+    const env = lineas.filter(l => l.cant > 0).map(l => ({ sku: l.sku, cantidad: l.cant, destino: l.destino, nv: l.nv || '' }));
+    if (env.some(l => l.destino === 'crossdock' && !l.nv)) { msg($('#rc-fin'), 'err', 'Indica la NV de cada línea de cross dock'); return; }
     if (!env.length) { msg($('#rc-fin'), 'err', 'Ninguna línea tiene cantidad'); return; }
     $('#rc-ok').disabled = true;
     try {
       const r = await rpc('wms_recepcion', { p_po: po, p_lineas: env });
-      msg($('#rc-fin'), 'ok', `Recepción registrada: ${r.lineas} líneas. Lo de stock quedó en "Recepcion" (guárdalo en "Guardar"); lo de cross dock en "Despacho - Erick".`);
+      const parc = Object.values(r.parciales || {}); msg($('#rc-fin'), 'ok', `Recepción registrada: ${r.lineas} líneas. Lo de stock quedó en "Recepcion" (guárdalo en "Guardar").` + (parc.length ? ` Cross dock en "Despacho - Erick": ${parc.join(', ')}.` : ''));
       lineas = []; pintar();
     } catch (e) { msg($('#rc-fin'), 'err', e.message); }
     $('#rc-ok').disabled = false;
@@ -296,7 +300,7 @@ async function vGuardar(v) {
 
 /* ---- Despachar (por NV, todo o nada) ---- */
 function vDespachar(v) {
-  let lineas = [];
+  let lineas = [], cliente = null;
   v.innerHTML = `
   <div class="card"><h2>Despachar una NV</h2>
     <div class="fila"><div><label>Número de NV</label><input id="dp-nv" inputmode="numeric"></div><div class="chico"><button class="s" id="dp-cargar">Cargar</button></div></div>
@@ -304,18 +308,19 @@ function vDespachar(v) {
     <details><summary class="muted">Agregar línea a mano</summary>${pickerProd('dp-prod')}</details>
     <label>Nota (opcional)</label><input id="dp-nota" placeholder="Guía, transportista, etc.">
     <button class="p oculto" id="dp-ok">Confirmar despacho</button>
+    <button class="s oculto" id="dp-sep" style="width:100%;margin-top:8px">Separar como parcial (no despacha)</button>
     <div id="dp-fin"></div>
   </div>`;
   const pintar = () => {
     $('#dp-lineas').innerHTML = lineas.map((l, i) => {
-      const ops = (l.stock || []).map(s => `<option value="${h(s.ubicacion)}|${h(s.ua)}" ${l.desde === s.ubicacion + '|' + s.ua ? 'selected' : ''}>${h(s.ubicacion)}${s.ua ? ' · ' + h(s.ua) : ''} (${fmt(s.cantidad)})</option>`).join('');
+      const ops = (l.stock || []).map(s => `<option value="${h(s.ubicacion)}|${h(s.ua)}" ${l.desde === s.ubicacion + '|' + s.ua ? 'selected' : ''}>${s.de_esta_nv ? '★ ' : ''}${h(s.ubicacion)}${s.caja ? ' · ' + h(s.caja) : ''} (${fmt(s.cantidad)})</option>`).join('');
       return `<div class="linea"><span class="sku">${h(l.sku)}</span>${l.pedido != null ? ` <span class="pill">NV ${fmt(l.pedido)} · ya despachado ${fmt(l.hecho)}</span>` : ''}
         <div class="desc">${h(l.descripcion)}</div>
         <div class="fila"><div><label>Sacar de</label><select data-i="${i}" data-c="desde"><option value="">— elegir —</option>${ops}</select></div>
         <div class="chico"><label>Cant.</label><input type="number" min="0" step="any" value="${l.cant}" data-i="${i}" data-c="cant"></div></div>
         ${!ops ? '<div class="msg err">Sin stock en el WMS para este código</div>' : ''}</div>`;
     }).join('');
-    $('#dp-ok').classList.toggle('oculto', !lineas.length);
+    $('#dp-ok').classList.toggle('oculto', !lineas.length); $('#dp-sep').classList.toggle('oculto', !lineas.length);
   };
   v.addEventListener('change', e => { const c = e.target.dataset.c; if (c) lineas[e.target.dataset.i][c] = c === 'cant' ? Number(e.target.value || 0) : e.target.value; });
   $('#dp-cargar').onclick = async () => {
@@ -323,10 +328,12 @@ function vDespachar(v) {
     $('#dp-fin').innerHTML = '';
     try {
       const r = await pedirLaudus('wms_laudus_nv', { p_nv: nv }, $('#dp-msg'));
-      $('#dp-cab').innerHTML = `<p class="muted">${h(r.contraparte || '')} · ${h(r.fecha || '')}</p>`;
+      cliente = r.contraparte || null;
+      const pp = await rpc('wms_parciales', { p_nv: String(nv) });
+      $('#dp-cab').innerHTML = `<p class="muted">${h(r.contraparte || '')} · ${h(r.fecha || '')}</p>` + (pp.length ? `<div class="msg info">Ya separado para esta NV: ${pp.map(x => `${h(x.caja)} en ${h(x.ubicacion)} (${fmt(x.unidades)} uds.)`).join(' · ')}. Las líneas con ★ salen de ahí.</div>` : '');
       lineas = r.lineas.map(l => {
         const s = l.stock || [];
-        const pref = s.find(x => !x.ua && Number(x.cantidad) >= l.pendiente) || s[0];
+        const pref = s.find(x => x.de_esta_nv) || s.find(x => !x.ua && Number(x.cantidad) >= l.pendiente) || s.find(x => !(x.caja || '').startsWith('NV')) || s[0];
         return { sku: l.sku, descripcion: l.descripcion, pedido: l.cantidad, hecho: l.hecho, cant: l.pendiente, stock: s, desde: pref ? pref.ubicacion + '|' + pref.ua : '' };
       });
       pintar();
@@ -334,9 +341,22 @@ function vDespachar(v) {
   };
   activarProd(v, async p => {
     const s = await rpc('wms_stock_sku', { p_sku: p.sku });
-    lineas.push({ sku: p.sku, descripcion: p.descripcion, pedido: null, cant: 1, stock: s.map(x => ({ ubicacion: x.ubicacion, ua: x.ua, cantidad: x.cantidad })), desde: s[0] ? s[0].ubicacion + '|' + s[0].ua : '' });
+    lineas.push({ sku: p.sku, descripcion: p.descripcion, pedido: null, cant: 1, stock: s.map(x => ({ ubicacion: x.ubicacion, ua: x.ua, caja: x.caja, cantidad: x.cantidad })), desde: s[0] ? s[0].ubicacion + '|' + s[0].ua : '' });
     $('#dp-prod').value = ''; pintar();
   });
+  $('#dp-sep').onclick = async () => {
+    const nv = $('#dp-nv').value.trim();
+    const env = lineas.filter(l => l.cant > 0);
+    if (!nv || !env.length || env.some(l => !l.desde)) { msg($('#dp-fin'), 'err', 'Falta la NV, cantidades o de dónde sacar'); return; }
+    $('#dp-sep').disabled = true;
+    try {
+      const r = await rpc('wms_separar', { p_nv: nv, p_cliente: cliente,
+        p_lineas: env.map(l => { const [d, ua] = l.desde.split('|'); return { sku: l.sku, desde: d, ua: ua || '', cantidad: l.cant }; }) });
+      msg($('#dp-fin'), 'ok', `Separado como ${r.caja} en "Despacho - Agendar" (${r.lineas} líneas). Rotula la caja con ${r.caja}.`);
+      lineas = []; pintar();
+    } catch (e) { msg($('#dp-fin'), 'err', 'No se separó nada: ' + e.message); }
+    $('#dp-sep').disabled = false;
+  };
   $('#dp-ok').onclick = async () => {
     const nv = $('#dp-nv').value.trim();
     if (!nv) { msg($('#dp-fin'), 'err', 'Falta el número de NV'); return; }
@@ -365,7 +385,7 @@ function vMover(v) {
     <label>Cantidad</label><input id="mv-cant" type="number" min="0" step="any">
     <button class="p" id="mv-ok">Mover</button><div id="mv-msg"></div></div>
   <div class="card"><h2>Mover una caja completa</h2>
-    <label>Caja</label><input id="mc-caja" placeholder="UA1000171 o código de barras">
+    <label>Caja</label><input id="mc-caja" placeholder="UA1000171, NV11283-1 o código de barras">
     <label>Hacia</label>${pickerUbic('mc-hacia')}
     <button class="p" id="mc-ok">Mover caja</button><div id="mc-msg"></div></div>`;
   activarPickers(v);
@@ -379,7 +399,7 @@ function vMover(v) {
   activarProd(v, async p => {
     prod = p;
     const s = await rpc('wms_stock_sku', { p_sku: p.sku });
-    $('#mv-desde').innerHTML = s.length ? s.map(x => `<option value="${h(x.ubicacion)}|${h(x.ua)}">${h(x.ubicacion)}${x.ua ? ' · ' + h(x.ua) : ''} (${fmt(x.cantidad)})</option>`).join('') : '<option value="">Sin stock</option>';
+    $('#mv-desde').innerHTML = s.length ? s.map(x => `<option value="${h(x.ubicacion)}|${h(x.ua)}">${h(x.ubicacion)}${x.caja ? ' · ' + h(x.caja) : ''} (${fmt(x.cantidad)})</option>`).join('') : '<option value="">Sin stock</option>';
   });
   $('#mv-ok').onclick = async () => {
     const [d, ua] = ($('#mv-desde').value || '').split('|'), ha = $('#mv-hacia').value.trim(), c = Number($('#mv-cant').value);
@@ -406,7 +426,7 @@ function vAjustar(v) {
   activarProd(v, async p => {
     prod = p;
     const s = await rpc('wms_stock_sku', { p_sku: p.sku });
-    $('#aj-actual').innerHTML = s.length ? 'Hoy: ' + s.map(x => `${h(x.ubicacion)}${x.ua ? ' · ' + h(x.ua) : ''}: <b>${fmt(x.cantidad)}</b>`).join(' · ') : 'Hoy no tiene stock en el WMS.';
+    $('#aj-actual').innerHTML = s.length ? 'Hoy: ' + s.map(x => `${h(x.ubicacion)}${x.caja ? ' · ' + h(x.caja) : ''}: <b>${fmt(x.cantidad)}</b>`).join(' · ') : 'Hoy no tiene stock en el WMS.';
   });
   $('#aj-ok').onclick = async () => {
     const u = $('#aj-ubic').value.trim(), c = $('#aj-cant').value, m = $('#aj-mot').value, d = $('#aj-det').value.trim();
