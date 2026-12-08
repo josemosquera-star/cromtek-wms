@@ -144,6 +144,28 @@ function activarProd(raiz, alElegir) {
   });
 }
 
+/* ---------- cajas (UA) ---------- */
+function selCaja(id) { return `<select id="${id}"><option value="">Suelto (sin caja)</option><option value="__nueva">+ Caja nueva</option></select>`; }
+function enlazarCaja(inpUbic, sel) {
+  const cargar = async () => {
+    const u = inpUbic.value.trim(); const prev = sel.value;
+    let ops = '<option value="">Suelto (sin caja)</option>';
+    if (ubicValida(u)) {
+      const r = await rpc('wms_cajas_en', { p_ubic: u });
+      ops += r.map(c => `<option value="${h(c.caja)}">Caja ${h(c.caja)} (${c.codigos} códigos)</option>`).join('');
+    }
+    sel.innerHTML = ops + '<option value="__nueva">+ Caja nueva</option>';
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  };
+  inpUbic.addEventListener('change', cargar);
+}
+async function resolverCaja(sel) {
+  if (sel.value !== '__nueva') return sel.value;
+  const c = await rpc('wms_caja_nueva', {});
+  const o = document.createElement('option'); o.value = c; o.textContent = 'Caja ' + c + ' (nueva)'; sel.insertBefore(o, sel.lastChild); sel.value = c;
+  return c;
+}
+
 /* ---------- consulta Laudus (asíncrona) ---------- */
 async function pedirLaudus(fn, args, elMsg) {
   const id = await rpc(fn, args);
@@ -178,18 +200,24 @@ function ir(k) {
 function vStock(v) {
   v.innerHTML = `
   <div class="card"><h2>Buscar producto</h2>${pickerProd('st-prod')}<div id="st-res"></div></div>
-  <div class="card"><h2>¿Qué hay en una ubicación?</h2>${pickerUbic('st-ubic')}<div id="st-ures"></div></div>`;
+  <div class="card"><h2>¿Qué hay en una ubicación?</h2>${pickerUbic('st-ubic')}<div id="st-ures"></div></div>
+  <div class="card"><h2>¿Qué hay en una caja?</h2><div class="fila"><div><input id="st-caja" placeholder="UA1000171 o código de barras"></div><div class="chico"><button class="s" id="st-cver">Ver</button></div></div><div id="st-cres"></div></div>`;
+  const verCaja = async () => {
+    const r = await rpc('wms_caja', { p_caja: $('#st-caja').value });
+    $('#st-cres').innerHTML = !r ? '<p class="muted">Esa caja no existe.</p>' : (r.contenido.length ? `<p>Caja <b>${h(r.caja)}</b> en <b>${h(r.ubicaciones.join(', '))}</b></p><table><tr><th>Código</th><th class="n">Cant.</th></tr>${r.contenido.map(x => `<tr><td><span class="sku">${h(x.sku)}</span><div class="desc">${h(x.descripcion)}</div></td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}</table>` : `<p class="muted">Caja ${h(r.caja)} vacía.</p>`);
+  };
+  $('#st-cver').onclick = verCaja; $('#st-caja').addEventListener('keydown', e => { if (e.key === 'Enter') verCaja(); });
   activarPickers(v);
   activarProd(v, async p => {
     const r = await rpc('wms_stock_sku', { p_sku: p.sku });
     const tot = r.reduce((a, x) => a + Number(x.cantidad), 0);
     $('#st-res').innerHTML = `<p><span class="sku">${h(p.sku)}</span><br><span class="desc">${h(p.descripcion)}</span></p>` +
-      (r.length ? `<table><tr><th>Ubicación</th><th>UA</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td>${h(x.ubicacion)}<div class="muted">${h(x.bodega)}</div></td><td>${h(x.ua)}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="n num">${fmt(tot)}</td></tr></table>` : '<p class="muted">Sin stock en bodega.</p>');
+      (r.length ? `<table><tr><th>Ubicación</th><th>Caja</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td>${h(x.ubicacion)}<div class="muted">${h(x.bodega)}</div></td><td>${h(x.ua)}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="n num">${fmt(tot)}</td></tr></table>` : '<p class="muted">Sin stock en bodega.</p>');
   });
   $('#st-ubic').addEventListener('change', async e => {
     const u = e.target.value; if (!ubicValida(u)) return;
     const r = await rpc('wms_stock_ubicacion', { p_ubic: u });
-    $('#st-ures').innerHTML = r.length ? `<table><tr><th>Código</th><th>UA</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td><span class="sku">${h(x.sku)}</span><div class="desc">${h(x.descripcion)}</div></td><td>${h(x.ua)}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}</table>` : '<p class="muted">Vacía.</p>';
+    $('#st-ures').innerHTML = r.length ? `<table><tr><th>Código</th><th>Caja</th><th class="n">Cant.</th></tr>${r.map(x => `<tr><td><span class="sku">${h(x.sku)}</span><div class="desc">${h(x.descripcion)}</div></td><td>${h(x.ua)}</td><td class="n num">${fmt(x.cantidad)}</td></tr>`).join('')}</table>` : '<p class="muted">Vacía.</p>';
   });
 }
 
@@ -250,15 +278,17 @@ async function vGuardar(v) {
     $('#gd-lista').innerHTML = r.length ? r.map((x, i) => `
       <div class="linea"><span class="sku">${h(x.sku)}</span> <span class="pill">${fmt(x.cantidad)} en Recepcion</span><div class="desc">${h(x.descripcion)}</div>
         <div class="fila"><div>${pickerUbic('gd-u' + i, 'Guardar en…')}</div><div class="chico"><input type="number" min="0" step="any" id="gd-c${i}" value="${x.cantidad}"></div></div>
+        <div style="margin-top:6px">${selCaja('gd-k' + i)}</div>
         <button class="s" style="margin-top:8px;width:100%" data-g="${i}" data-sku="${h(x.sku)}" data-ua="${h(x.ua)}">Guardar</button></div>`).join('') : '<p class="muted">No hay nada pendiente de guardar.</p>';
     activarPickers(v);
+    r.forEach((x, i) => enlazarCaja($('#gd-u' + i), $('#gd-k' + i)));
   };
   v.onclick = async e => {
     const b = e.target.closest('[data-g]'); if (!b) return;
     const i = b.dataset.g, u = $('#gd-u' + i).value.trim(), c = Number($('#gd-c' + i).value);
     if (!ubicValida(u)) { msg($('#gd-msg'), 'err', 'Elige una ubicación de la lista'); return; }
     b.disabled = true;
-    try { await rpc('wms_mover', { p_sku: b.dataset.sku, p_desde: 'Recepcion', p_hacia: u, p_cantidad: c, p_ua: b.dataset.ua }); msg($('#gd-msg'), 'ok', `${b.dataset.sku}: ${fmt(c)} guardado en ${u}`); await cargar(); }
+    try { const k = await resolverCaja($('#gd-k' + i)); await rpc('wms_mover', { p_sku: b.dataset.sku, p_desde: 'Recepcion', p_hacia: u, p_cantidad: c, p_ua: b.dataset.ua, p_ua_hacia: k }); msg($('#gd-msg'), 'ok', `${b.dataset.sku}: ${fmt(c)} guardado en ${u}${k ? ', caja ' + k : ''}`); await cargar(); }
     catch (er) { msg($('#gd-msg'), 'err', er.message); b.disabled = false; }
   };
   await cargar();
@@ -331,9 +361,21 @@ function vMover(v) {
     <label>Producto</label>${pickerProd('mv-prod')}
     <label>Desde</label><select id="mv-desde"><option value="">— elige el producto —</option></select>
     <label>Hacia</label>${pickerUbic('mv-hacia')}
+    <label>Caja de destino</label>${selCaja('mv-caja')}
     <label>Cantidad</label><input id="mv-cant" type="number" min="0" step="any">
-    <button class="p" id="mv-ok">Mover</button><div id="mv-msg"></div></div>`;
+    <button class="p" id="mv-ok">Mover</button><div id="mv-msg"></div></div>
+  <div class="card"><h2>Mover una caja completa</h2>
+    <label>Caja</label><input id="mc-caja" placeholder="UA1000171 o código de barras">
+    <label>Hacia</label>${pickerUbic('mc-hacia')}
+    <button class="p" id="mc-ok">Mover caja</button><div id="mc-msg"></div></div>`;
   activarPickers(v);
+  enlazarCaja($('#mv-hacia'), $('#mv-caja'));
+  $('#mc-ok').onclick = async () => {
+    const c = $('#mc-caja').value.trim(), ha = $('#mc-hacia').value.trim();
+    if (!c || !ubicValida(ha)) { msg($('#mc-msg'), 'err', 'Indica la caja y elige el destino de la lista'); return; }
+    try { const r = await rpc('wms_mover_caja', { p_caja: c, p_hacia: ha }); msg($('#mc-msg'), 'ok', `Caja movida a ${ha} (${r.lineas} códigos).`); }
+    catch (e) { msg($('#mc-msg'), 'err', e.message); }
+  };
   activarProd(v, async p => {
     prod = p;
     const s = await rpc('wms_stock_sku', { p_sku: p.sku });
@@ -343,7 +385,7 @@ function vMover(v) {
     const [d, ua] = ($('#mv-desde').value || '').split('|'), ha = $('#mv-hacia').value.trim(), c = Number($('#mv-cant').value);
     if (!prod || !d) { msg($('#mv-msg'), 'err', 'Elige producto y origen'); return; }
     if (!ubicValida(ha)) { msg($('#mv-msg'), 'err', 'Elige un destino de la lista'); return; }
-    try { await rpc('wms_mover', { p_sku: prod.sku, p_desde: d, p_hacia: ha, p_cantidad: c, p_ua: ua || '' }); msg($('#mv-msg'), 'ok', `Movido: ${fmt(c)} de ${prod.sku}, ${d} → ${ha}`); vMover(v); msg($('#mv-msg'), 'ok', `Movido: ${fmt(c)} de ${prod.sku}, ${d} → ${ha}`); }
+    try { const k = await resolverCaja($('#mv-caja')); await rpc('wms_mover', { p_sku: prod.sku, p_desde: d, p_hacia: ha, p_cantidad: c, p_ua: ua || '', p_ua_hacia: k }); const t = `Movido: ${fmt(c)} de ${prod.sku}, ${d} → ${ha}${k ? ' (caja ' + k + ')' : ''}`; vMover(v); msg($('#mv-msg'), 'ok', t); }
     catch (e) { msg($('#mv-msg'), 'err', e.message); }
   };
 }
@@ -355,7 +397,7 @@ function vAjustar(v) {
     <label>Producto</label>${pickerProd('aj-prod')}
     <div id="aj-actual" class="muted"></div>
     <label>Ubicación</label>${pickerUbic('aj-ubic')}
-    <label>UA (solo si aplica)</label><input id="aj-ua">
+    <label>Caja (solo si está en una caja)</label><input id="aj-ua" placeholder="UA1000…">
     <label>Cantidad contada</label><input id="aj-cant" type="number" min="0" step="any">
     <label>Motivo</label><select id="aj-mot"><option value="">— elegir —</option><option>Conteo físico</option><option>Producto dañado / vencido</option><option>Error de registro anterior</option><option>Encontrado en bodega</option><option>Otro</option></select>
     <input id="aj-det" placeholder="Detalle (obligatorio si es Otro)" style="margin-top:6px">
