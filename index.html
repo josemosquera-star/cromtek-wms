@@ -224,30 +224,42 @@ function vStock(v) {
 }
 
 /* ---- Recibir (por PO) ---- */
+// Monday solo sugiere: lo que es para una NV llega sin destino elegido y Erick decide.
+const DESTINOS = { stock: 'Stock', crossdock: 'Cross dock', amedias: 'NV a medias', taller: 'Taller' };
+const DEST_TXT = { stock: 'queda en Recepcion para guardar', crossdock: 'parcial en Despacho - Erick', amedias: 'parcial en Despacho - Agendar', taller: 'parcial en Servicio Técnico' };
 function vRecibir(v) {
-  let lineas = [];
+  let lineas = [], noViaja = [];
   v.innerHTML = `
   <div class="card"><h2>Recibir una PO</h2>
     <div class="fila"><div><label>Número de PO</label><input id="rc-po" inputmode="numeric"></div><div class="chico"><button class="s" id="rc-cargar">Cargar</button></div></div>
-    <div id="rc-msg"></div><div id="rc-cab"></div><div id="rc-lineas"></div>
+    <div id="rc-msg"></div><div id="rc-cab"></div><div id="rc-lineas"></div><div id="rc-nov"></div>
     <details><summary class="muted">Agregar línea a mano</summary>${pickerProd('rc-prod')}</details>
     <button class="p oculto" id="rc-ok">Confirmar recepción</button>
     <div id="rc-fin"></div>
   </div>`;
   const pintar = () => {
-    $('#rc-lineas').innerHTML = lineas.map((l, i) => `
-      <div class="linea ${l.pendiente === 0 && l.cant === 0 ? 'hecha' : ''}">
+    $('#rc-lineas').innerHTML = lineas.map((l, i) => {
+      const conNV = l.destino && l.destino !== 'stock';
+      return `<div class="linea">
         <span class="sku">${h(l.sku)}</span>${l.pedido != null ? ` <span class="pill">PO ${fmt(l.pedido)} · ya recibido ${fmt(l.hecho)}</span>` : ' <span class="pill">a mano</span>'}
-        ${l.destino === 'crossdock' && l.nv ? `<div class="msg ok" style="margin:6px 0">Entregar a <b>NV ${h(l.nv)}</b>${l.cliente ? ' — ' + h(l.cliente) : ''}</div>` : ''}
         <div class="desc">${h(l.descripcion)}</div>
+        ${l.nv_sugerida ? `<div class="msg info" style="margin:6px 0">Monday: para <b>NV ${h(l.nv_sugerida)}</b>${l.cliente ? ' — ' + h(l.cliente) : ''}. Elige qué hacer.</div>` : (l.registro ? `<div class="muted">Monday: ${h(l.registro)}</div>` : '')}
         <div class="fila"><div><label>Llegó</label><input type="number" min="0" step="any" value="${l.cant}" data-i="${i}" data-c="cant"></div></div>
-        <div class="seg"><button data-i="${i}" data-d="stock" class="${l.destino === 'stock' ? 'on' : ''}">Stock</button><button data-i="${i}" data-d="crossdock" class="${l.destino === 'crossdock' ? 'on' : ''}">Cross dock</button></div>
-        ${l.destino === 'crossdock' ? `<div class="fila"><div><label>NV del cross dock</label><input inputmode="numeric" value="${h(l.nv || '')}" data-i="${i}" data-c="nv"></div></div>` : ''}
-      </div>`).join('');
+        <div class="seg">${Object.entries(DESTINOS).map(([k, t]) => `<button data-i="${i}" data-d="${k}" class="${l.destino === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+        ${conNV ? `<div class="fila"><div><label>NV</label><input inputmode="numeric" value="${h(l.nv || '')}" data-i="${i}" data-c="nv"></div></div>` : ''}
+        ${l.destino ? `<div class="muted" style="margin-top:4px">→ ${DEST_TXT[l.destino]}</div>` : '<div class="msg err" style="margin-top:6px">Falta elegir destino</div>'}
+      </div>`;
+    }).join('');
+    $('#rc-nov').innerHTML = noViaja.length ? `<div class="msg info">No vienen en este embarque (según Monday): ${noViaja.map((x, j) => `<b>${h(x.sku)}</b> ×${fmt(x.cant)} <a href="#" data-nov="${j}">llegó igual</a>`).join(' · ')}</div>` : '';
     $('#rc-ok').classList.toggle('oculto', !lineas.length);
   };
-  v.addEventListener('input', e => { const c = e.target.dataset.c; if (!c) return; if (c === 'nv') lineas[e.target.dataset.i].nv = e.target.value.trim(); else lineas[e.target.dataset.i].cant = Number(e.target.value || 0); });
-  v.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { const l = lineas[b.dataset.i]; l.destino = b.dataset.d; if (l.destino === 'crossdock' && !l.nv) l.nv = (lineas.find(x => x.nv) || {}).nv || ''; pintar(); } });
+  v.addEventListener('input', e => { const d = e.target.dataset; if (!d.c) return; if (d.c === 'nv') lineas[d.i].nv = e.target.value.trim(); else lineas[d.i].cant = Number(e.target.value || 0); });
+  v.addEventListener('click', e => {
+    const b = e.target.closest('[data-d]');
+    if (b) { const l = lineas[b.dataset.i]; l.destino = b.dataset.d; if (l.destino !== 'stock' && !l.nv) l.nv = l.nv_sugerida || ''; pintar(); return; }
+    const n = e.target.closest('[data-nov]');
+    if (n) { e.preventDefault(); const x = noViaja.splice(n.dataset.nov, 1)[0]; lineas.push({ ...x.base, cant: x.cant, destino: 'stock' }); pintar(); }
+  });
   $('#rc-cargar').onclick = async () => {
     const po = parseInt($('#rc-po').value); if (!po) return;
     $('#rc-fin').innerHTML = '';
@@ -255,14 +267,15 @@ function vRecibir(v) {
       const r = await pedirLaudus('wms_laudus_oc', { p_po: po }, $('#rc-msg'));
       const regs = r.monday_registros || [];
       $('#rc-cab').innerHTML = `<p class="muted">${h(r.contraparte || '')} · ${h(r.fecha || '')}</p>` +
-        (r.monday ? (regs.length ? `<div class="msg info"><b>Según Monday</b>, esta PO es para:<br>${regs.map(x => `· ${x.nv ? 'NV ' + h(x.nv) : 'Stock'} — ${h(x.cliente || '')} <span class="muted">(${h(x.grupo || '')})</span>`).join('<br>')}<br>Las líneas ya vienen repartidas; corrige si lo que llegó no calza.</div>` : '<div class="msg info">Esta PO no está en Monday: todo viene como stock.</div>')
-          : '<div class="msg err">No se pudo consultar Monday: revisa a mano para quién es cada cosa.</div>');
-      lineas = [];
+        (r.monday ? (regs.length ? `<div class="msg info"><b>Según Monday viene en este embarque:</b><br>${regs.map(x => `· ${x.nv ? 'NV ' + h(x.nv) : 'Stock'} — ${h(x.cliente || '')} <span class="muted">(${h(x.grupo || '')})</span>`).join('<br>')}</div>` : '<div class="msg info">Esta PO no tiene registros en tránsito en Monday: se muestra todo lo pendiente como stock. Revisa qué llegó.</div>')
+          : '<div class="msg err">No se pudo consultar Monday: se muestra todo lo pendiente como stock. Revisa a mano para quién es cada cosa.</div>');
+      lineas = []; noViaja = [];
       r.lineas.forEach(l => {
         const base = { sku: l.sku, descripcion: l.descripcion, pedido: l.cantidad, hecho: l.hecho };
-        (l.reparto || []).forEach(p => lineas.push({ ...base, cant: Number(p.cant), destino: 'crossdock', nv: p.nv, cliente: p.cliente, monday: true }));
-        const st = l.reparto ? Number(l.a_stock) : Number(l.pendiente);
-        if (st > 0 || !(l.reparto || []).length) lineas.push({ ...base, cant: st, destino: 'stock', monday: !!(l.reparto || []).length });
+        (l.reparto || []).forEach(p => lineas.push(p.nv
+          ? { ...base, cant: Number(p.cant), destino: null, nv_sugerida: p.nv, nv: p.nv, cliente: p.cliente, item: p.item }
+          : { ...base, cant: Number(p.cant), destino: 'stock', item: p.item, registro: p.registro }));
+        if (Number(l.no_viaja) > 0) noViaja.push({ sku: l.sku, cant: Number(l.no_viaja), base });
       });
       pintar();
     } catch (e) { msg($('#rc-msg'), 'err', e.message); }
@@ -271,14 +284,18 @@ function vRecibir(v) {
   $('#rc-ok').onclick = async () => {
     const po = $('#rc-po').value.trim();
     if (!po) { msg($('#rc-fin'), 'err', 'Falta el número de PO'); return; }
-    const env = lineas.filter(l => l.cant > 0).map(l => ({ sku: l.sku, cantidad: l.cant, destino: l.destino, nv: l.destino === 'crossdock' ? (l.nv || '') : '', cliente: l.cliente || null }));
-    if (env.some(l => l.destino === 'crossdock' && !l.nv)) { msg($('#rc-fin'), 'err', 'Indica la NV de cada línea de cross dock'); return; }
-    if (!env.length) { msg($('#rc-fin'), 'err', 'Ninguna línea tiene cantidad'); return; }
+    const usar = lineas.filter(l => l.cant > 0);
+    if (!usar.length) { msg($('#rc-fin'), 'err', 'Ninguna línea tiene cantidad'); return; }
+    if (usar.some(l => !l.destino)) { msg($('#rc-fin'), 'err', 'Elige el destino de cada línea (las que Monday asocia a una NV no se deciden solas)'); return; }
+    if (usar.some(l => l.destino !== 'stock' && !l.nv)) { msg($('#rc-fin'), 'err', 'Indica la NV de las líneas que no van a stock'); return; }
+    const env = usar.map(l => ({ sku: l.sku, cantidad: l.cant, destino: l.destino, nv: l.destino !== 'stock' ? l.nv : '', nv_sugerida: l.nv_sugerida || '', cliente: l.cliente || null, item: l.item || '' }));
     $('#rc-ok').disabled = true;
     try {
       const r = await rpc('wms_recepcion', { p_po: po, p_lineas: env });
-      const parc = Object.values(r.parciales || {}); msg($('#rc-fin'), 'ok', `Recepción registrada: ${r.lineas} líneas. Lo de stock quedó en "Recepcion" (guárdalo en "Guardar").` + (parc.length ? ` Cross dock en "Despacho - Erick": ${parc.join(', ')}.` : ''));
-      lineas = []; pintar();
+      const parc = r.parciales || [];
+      msg($('#rc-fin'), 'ok', `Recepción registrada: ${r.lineas} líneas.` + (usar.some(l => l.destino === 'stock') ? ' Lo de stock quedó en "Recepcion" (guárdalo en "Guardar").' : '') +
+        (parc.length ? ` Parciales creadas: ${parc.join(', ')} (rotula las cajas).` : '') + (r.comentarios_monday ? ` Comentario dejado en ${r.comentarios_monday} registro(s) de Monday.` : ''));
+      lineas = []; noViaja = []; pintar();
     } catch (e) { msg($('#rc-fin'), 'err', e.message); }
     $('#rc-ok').disabled = false;
   };
