@@ -366,6 +366,8 @@ function vDespachar(v) {
       lineas = r.lineas.filter(l => l.pendiente > 0).map(l => {
         return { sku: l.sku, descripcion: l.descripcion, pedido: l.cantidad, hecho: l.hecho, pend: Number(l.pendiente), stock: l.stock || [], tomas: asignar(l.stock, Number(l.pendiente)).tomas };
       });
+      if (r.excluidas && r.excluidas.length) $('#dp-cab').innerHTML += `<div class="msg info">Líneas que no son de bodega (no se despachan aquí): ${r.excluidas.map(x => `<b>${h(x.sku)}</b> ${h(x.descripcion || '')}`).join(' · ')}.${!r.lineas.length ? ' Esta NV no tiene productos de bodega: si es la NV "con plata", busca su gemela de stock (precio 0) y carga esa.' : ''}</div>`;
+      else if (!r.lineas.length) $('#dp-cab').innerHTML += `<div class="msg info">Esta NV no tiene líneas.</div>`;
       const listas = r.lineas.length - lineas.length;
       if (listas) $('#dp-cab').innerHTML += `<p class="muted">${listas} línea(s) ya estaban despachadas completas.</p>`;
       hoja = false; pintar();
