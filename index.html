@@ -491,8 +491,9 @@ function vAjustar(v) {
   activarProd(v, async p => {
     prod = p;
     const s = await rpc('wms_stock_sku', { p_sku: p.sku });
-    $('#aj-actual').innerHTML = s.length ? 'Hoy: ' + s.map(x => `${h(x.ubicacion)}${x.caja ? ' · ' + h(x.caja) : ''}: <b>${fmt(x.cantidad)}</b>`).join(' · ') : 'Hoy no tiene stock en el WMS.';
+    $('#aj-actual').innerHTML = s.length ? '<div style="margin-top:6px">Toca dónde está lo que contaste:</div>' + s.map(x => `<button class="s" style="margin:4px 4px 0 0" data-aju="${h(x.ubicacion)}" data-ajc="${h(x.ua || '')}">${h(x.ubicacion)}${x.caja ? ' · ' + h(x.caja) : ''}: <b>${fmt(x.cantidad)}</b></button>`).join('') + '<div class="muted" style="margin-top:4px">Si está en otro lugar, escríbelo abajo.</div>' : 'Hoy no tiene stock en el WMS.';
   });
+  $('#aj-actual').onclick = e => { const b = e.target.closest('[data-aju]'); if (!b) return; $('#aj-ubic').value = b.dataset.aju; $('#aj-ua').value = b.dataset.ajc; [...$('#aj-actual').querySelectorAll('button')].forEach(x => x.classList.toggle('on', x === b)); $('#aj-cant').focus(); };
   $('#aj-ok').onclick = async () => {
     const u = $('#aj-ubic').value.trim(), c = $('#aj-cant').value, m = $('#aj-mot').value, d = $('#aj-det').value.trim();
     if (!prod) { msg($('#aj-msg'), 'err', 'Elige el producto'); return; }
