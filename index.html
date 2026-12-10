@@ -395,8 +395,8 @@ function vDespachar(v) {
       });
       if (r.excluidas && r.excluidas.length) $('#dp-cab').innerHTML += `<div class="msg info">Líneas que no son de bodega (no se despachan aquí): ${r.excluidas.map(x => `<b>${h(x.sku)}</b> ${h(x.descripcion || '')}`).join(' · ')}.${!r.lineas.length ? ' Esta NV no tiene productos de bodega: si es la NV "con plata", busca su gemela de stock (precio 0) y carga esa.' : ''}</div>`;
       else if (!r.lineas.length) $('#dp-cab').innerHTML += `<div class="msg info">Esta NV no tiene líneas.</div>`;
-      const listas = r.lineas.length - lineas.length;
-      if (listas) $('#dp-cab').innerHTML += `<p class="muted">${listas} línea(s) ya estaban despachadas completas.</p>`;
+      const listas = r.lineas.filter(l => !(l.pendiente > 0));
+      if (listas.length) $('#dp-cab').innerHTML += `<div class="msg ${lineas.length ? 'info' : 'ok'}">${lineas.length ? 'Ya entregado:' : '<b>Esta NV ya está entregada completa.</b> Nada que despachar:'} ${listas.map(l => `<b>${h(l.sku)}</b> ×${fmt(l.hecho)}${l.docs ? ' (' + h(l.docs) + ')' : ' (WMS)'}`).join(' · ')}</div>`;
       hoja = false; pintar();
     } catch (e) { msg($('#dp-msg'), 'err', e.message); }
   };
