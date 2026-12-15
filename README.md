@@ -5,7 +5,8 @@ https://josemosquera-star.github.io/cromtek-wms/
 
 ## Cómo funciona
 
-- **Base de datos:** proyecto Supabase `cromtek-wms` (ref `dihnxakgnlcgcepjukxy`, sa-east-1).
+- **Base de datos:** desde el 15-12-2026, esquema `wms` del proyecto Supabase compartido `cromtek-operaciones` (la URL está en `index.html`; el cliente se crea con `{ db: { schema: 'wms' } }`). El proyecto anterior `cromtek-wms` queda como respaldo.
+- Si la app entra pero no muestra datos (la API responde "function not found"), recargar la caché de la API con `notify pgrst, 'reload schema';`.
 - **El stock nunca se edita a mano.** Todo cambio es una fila en `movimientos` y un trigger actualiza `stock`. Los movimientos no se pueden modificar ni borrar: un error se corrige con otro movimiento (por ejemplo, un ajuste con motivo).
 - **Tipos de movimiento:** `carga_inicial`, `recepcion`, `almacenaje`, `despacho`, `traspaso`, `ajuste`, `devolucion`, `conversion`.
 - **Seguridad:** RLS activo y sin políticas sobre las tablas. La app solo llama funciones `wms_*` (security definer), y solo pueden usarlas usuarios con sesión que estén en `usuarios`.
