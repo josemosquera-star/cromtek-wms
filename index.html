@@ -179,6 +179,17 @@ async function pedirLaudus(fn, args, elMsg) {
   throw new Error('Laudus no respondió (el agente puede estar apagado). Puedes ingresar las líneas a mano.');
 }
 
+function txtDocs(ds) {
+  if (!ds || !ds.length) return '<span class="muted">sin guías ni facturas</span>';
+  return ds.map(d => `${d.nula ? '<s>' : ''}${h(d.tipo)} <b>${h(String(d.numero))}</b>${d.fecha ? ' <span class="muted">' + h(d.fecha.slice(8,10) + '-' + d.fecha.slice(5,7)) + '</span>' : ''}${d.nula ? '</s> (nula)' : ''}`).join(' · ');
+}
+async function docsGemela(nv) {
+  let t;
+  try { const r = await pedirLaudus('wms_laudus_nv', { p_nv: Number(nv) }, document.createElement('div')); t = txtDocs(r.guias); }
+  catch (e) { t = '<span class="muted">no se pudo consultar</span>'; }
+  document.querySelectorAll(`#dp-cab [data-gdocs="${nv}"]`).forEach(o => o.innerHTML = t);
+}
+
 /* =================== VISTAS =================== */
 const VISTAS = {
   stock: { t: 'Stock', f: vStock },
@@ -382,6 +393,7 @@ function vDespachar(v) {
   };
   $('#dp-modo').onclick = e => { const b = e.target.closest('[data-m]'); if (b) { hoja = b.dataset.m === '1'; pintar(); } };
   v.addEventListener('change', e => { const d = e.target.dataset; if (d.c !== 'cant' || d.j === undefined) return; lineas[d.i].tomas[d.j].cant = Number(e.target.value || 0); pintar(); });
+  $('#dp-cab').addEventListener('click', e => { const b = e.target.closest('[data-gem]'); if (!b) return; $('#dp-nv').value = b.dataset.gem; $('#dp-cargar').click(); });
   $('#dp-cargar').onclick = async () => {
     const nv = parseInt($('#dp-nv').value); if (!nv) return;
     $('#dp-fin').innerHTML = '';
@@ -393,6 +405,13 @@ function vDespachar(v) {
       lineas = r.lineas.filter(l => l.pendiente > 0).map(l => {
         return { sku: l.sku, descripcion: l.descripcion, pedido: l.cantidad, hecho: l.hecho, pend: Number(l.pendiente), stock: l.stock || [], tomas: asignar(l.stock, Number(l.pendiente)).tomas };
       });
+      $('#dp-cab').innerHTML += `<div class="msg info">Guías/facturas de la NV ${h(String(nv))}: ${txtDocs(r.guias)}</div>`;
+      const gem = r.monday_nv || [];
+      if (gem.length) {
+        const esPlata = gem.some(g => g.nv_plata === String(nv) && g.nv_stock && g.nv_stock !== String(nv));
+        $('#dp-cab').innerHTML += `<div class="msg info"><b>Según Monday</b>${gem[0].cliente ? ' — ' + h(gem[0].cliente) : ''}:<br>${gem.map(g => `· ${h(g.nombre)} <span class="muted">(${h(g.grupo || '')}${g.po ? ', PO ' + h(g.po) : ''})</span><br>&nbsp;&nbsp;NV con plata <b>${h(g.nv_plata || '—')}</b> · NV stock <b>${h(g.nv_stock || '—')}</b>${[g.nv_plata, g.nv_stock].filter(x => x && x !== String(nv)).map(x => `<br>&nbsp;&nbsp;Guías NV ${h(x)}: <span data-gdocs="${h(x)}" class="muted">consultando…</span>`).join('')}${g.nv_stock && g.nv_stock !== String(nv) ? ` <button class="s" data-gem="${h(g.nv_stock)}" style="padding:4px 10px;margin-left:6px">Cargar ${h(g.nv_stock)}</button>` : ''}`).join('<br>')}${esPlata ? '<br><b>Esta es la NV con plata: la mercadería sale con la NV stock.</b>' : ''}</div>`;
+      }
+      new Set([...document.querySelectorAll('#dp-cab [data-gdocs]')].map(el => el.dataset.gdocs)).forEach(x => docsGemela(x));
       if (r.excluidas && r.excluidas.length) $('#dp-cab').innerHTML += `<div class="msg info">Líneas que no son de bodega (no se despachan aquí): ${r.excluidas.map(x => `<b>${h(x.sku)}</b> ${h(x.descripcion || '')}`).join(' · ')}.${!r.lineas.length ? ' Esta NV no tiene productos de bodega: si es la NV "con plata", busca su gemela de stock (precio 0) y carga esa.' : ''}</div>`;
       else if (!r.lineas.length) $('#dp-cab').innerHTML += `<div class="msg info">Esta NV no tiene líneas.</div>`;
       const listas = r.lineas.filter(l => !(l.pendiente > 0));
