@@ -45,6 +45,12 @@
   .msg.err { background:#fbe9e7; color:var(--mal); }
   .msg.info { background:#e8eef4; color:var(--azul); }
   .linea { border:1px solid var(--borde); border-radius:8px; padding:10px; margin:8px 0; }
+  .linea.tomada { background:#e6f4ec; border-color:var(--ok); }
+  .linea.tomada .cabeza .sku::before { content:'✓ '; color:var(--ok); font-weight:bold; }
+  .cabeza { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .linea.falta { border-left:5px solid #e0a100; }
+  .tomado { display:flex; align-items:center; gap:6px; font-size:14px; color:var(--ok); white-space:nowrap; margin:0; }
+  .tomado input { width:24px; height:24px; margin:0; }
   .linea.hecha { opacity:.55; }
   .seg { display:flex; gap:6px; margin-top:6px; }
   .seg button { flex:1; padding:9px; border:1px solid var(--borde); background:#fff; border-radius:8px; font-size:14px; }
@@ -363,10 +369,14 @@ function vDespachar(v) {
     <div id="dp-fin"></div>
   </div>`;
   const etq = (l, desde) => { const [u, ua] = desde.split('|'); const s = (l.stock || []).find(x => x.ubicacion === u && x.ua === (ua || '')); return { u, caja: s && s.caja, star: s && s.de_esta_nv }; };
-  const pintarLineas = () => lineas.map((l, i) => {
+  const estaTomada = l => l.tomas.some(t => t.cant > 0) && l.tomas.every(t => !(t.cant > 0) || t.ok);
+  const contador = () => { const n = lineas.filter(estaTomada).length; return `<p class="muted" style="margin:4px 0"><b style="color:${n === lineas.length ? 'var(--ok)' : 'inherit'}">${n} de ${lineas.length}</b> productos tomados${n === lineas.length ? ' ✓' : ''}</p>`; };
+  const pintarLineas = () => contador() + lineas.map((l, i) => {
     const tot = l.tomas.reduce((a, t) => a + (Number(t.cant) || 0), 0);
     const varias = l.tomas.length > 1;
-    return `<div class="linea"><span class="sku">${h(l.sku)}</span>${l.pedido != null ? ` <span class="pill">pide ${fmt(l.pend)}${l.hecho ? ' · ya despachado ' + fmt(l.hecho) : ''}</span>` : ''}
+    const tomada = estaTomada(l);
+    const falta = l.pedido != null && l.tomas.length && tot !== l.pend;
+    return `<div class="linea${tomada ? ' tomada' : falta ? ' falta' : ''}"><div class="cabeza"><div><span class="sku">${h(l.sku)}</span>${l.pedido != null ? ` <span class="pill">pide ${fmt(l.pend)}${l.hecho ? ' · ya despachado ' + fmt(l.hecho) : ''}</span>` : ''}</div>${l.tomas.some(t => t.cant > 0) ? `<label class="tomado"><input type="checkbox" data-tk="${i}"${tomada ? ' checked' : ''}> Tomado</label>` : ''}</div>
       <div class="desc">${h(l.descripcion)}</div>
       ${varias ? '<div class="muted" style="margin-top:6px">Está en varios lugares: indica cuánto sacas de cada uno.</div>' : ''}
       ${l.tomas.map((t, j) => { const e = etq(l, t.desde); return `<div class="fila" style="align-items:center;margin-top:6px"><div>${e.star ? '★ ' : ''}<b>${h(e.u)}</b>${e.caja ? ' · ' + h(e.caja) : ''} <span class="muted">(hay ${fmt(t.max)})</span>${esOtraNV((l.stock || []).find(x => x.ubicacion + '|' + x.ua === t.desde) || {}) ? ' <span class="pill mal">separado para otra NV</span>' : ''}</div>
@@ -376,14 +386,14 @@ function vDespachar(v) {
   }).join('');
   const pintarHoja = () => {
     const filas = [];
-    lineas.forEach(l => l.tomas.forEach(t => { if (t.desde && t.cant > 0) { const e = etq(l, t.desde); filas.push({ ...e, sku: l.sku, desc: l.descripcion, cant: t.cant }); } }));
+    lineas.forEach((l, i) => l.tomas.forEach((t, j) => { if (t.desde && t.cant > 0) { const e = etq(l, t.desde); filas.push({ ...e, sku: l.sku, desc: l.descripcion, cant: t.cant, i, j, ok: !!t.ok }); } }));
     filas.sort((p, q) => ordenUbic(p.u, q.u) || ordenUbic(p.caja || '', q.caja || ''));
     const sinDecidir = lineas.filter(l => l.tomas.length > 1 && !l.tomas.some(t => t.cant > 0));
     const aviso = sinDecidir.length ? `<div class="msg info">Por decidir (están en varios lugares): ${sinDecidir.map(l => `<b>${h(l.sku)}</b> → ${l.tomas.map(t => { const e = etq(l, t.desde); return h(e.u) + (e.caja ? ' · ' + h(e.caja) : '') + ' (' + fmt(t.max) + ')'; }).join(', ')}`).join('<br>')}</div>` : '';
     let ult = null;
-    return aviso + (filas.length ? `<p class="muted">Recorrido ordenado por ubicación. Marca cada ítem al tomarlo.</p><table>${filas.map(f => {
+    return contador() + aviso + (filas.length ? `<p class="muted">Recorrido ordenado por ubicación. Marca cada ítem al tomarlo.</p><table>${filas.map(f => {
       const cab = f.u !== ult ? `<tr><td colspan="3" style="background:#eef3f8"><b>${h(f.u)}</b></td></tr>` : ''; ult = f.u;
-      return cab + `<tr><td style="width:34px"><input type="checkbox" style="width:22px;height:22px"></td><td><span class="sku">${h(f.sku)}</span>${f.caja ? ` <span class="pill">${f.star ? '★ ' : ''}${h(f.caja)}</span>` : ''}<div class="desc">${h(f.desc)}</div></td><td class="n num">${fmt(f.cant)}</td></tr>`;
+      return cab + `<tr${f.ok ? ' style="background:#e6f4ec"' : ''}><td style="width:34px"><input type="checkbox" style="width:22px;height:22px" data-hi="${f.i}" data-hj="${f.j}"${f.ok ? ' checked' : ''}></td><td><span class="sku">${h(f.sku)}</span>${f.caja ? ` <span class="pill">${f.star ? '★ ' : ''}${h(f.caja)}</span>` : ''}<div class="desc">${h(f.desc)}</div></td><td class="n num">${fmt(f.cant)}</td></tr>`;
     }).join('')}</table>` : '<p class="muted">No hay nada que buscar todavía.</p>');
   };
   const pintar = () => {
@@ -392,7 +402,13 @@ function vDespachar(v) {
     ['#dp-ok', '#dp-sep', '#dp-modo'].forEach(k => $(k).classList.toggle('oculto', !lineas.length));
   };
   $('#dp-modo').onclick = e => { const b = e.target.closest('[data-m]'); if (b) { hoja = b.dataset.m === '1'; pintar(); } };
-  v.addEventListener('change', e => { const d = e.target.dataset; if (d.c !== 'cant' || d.j === undefined) return; lineas[d.i].tomas[d.j].cant = Number(e.target.value || 0); pintar(); });
+  v.addEventListener('change', e => {
+    const d = e.target.dataset;
+    if (d.tk !== undefined) { lineas[d.tk].tomas.forEach(t => { if (t.cant > 0) t.ok = e.target.checked; }); pintar(); return; }
+    if (d.hi !== undefined) { lineas[d.hi].tomas[d.hj].ok = e.target.checked; pintar(); return; }
+    if (d.c !== 'cant' || d.j === undefined) return;
+    lineas[d.i].tomas[d.j].cant = Number(e.target.value || 0); pintar();
+  });
   $('#dp-cab').addEventListener('click', e => { const b = e.target.closest('[data-gem]'); if (!b) return; $('#dp-nv').value = b.dataset.gem; $('#dp-cargar').click(); });
   $('#dp-cargar').onclick = async () => {
     const nv = parseInt($('#dp-nv').value); if (!nv) return;
