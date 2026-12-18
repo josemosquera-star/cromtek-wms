@@ -175,14 +175,17 @@ async function resolverCaja(sel) {
 /* ---------- consulta Laudus (asíncrona) ---------- */
 async function pedirLaudus(fn, args, elMsg) {
   const id = await rpc(fn, args);
-  for (let i = 0; i < 30; i++) {           // hasta ~60 s
-    msg(elMsg, 'info', `Consultando Laudus… (${i * 2} s)`);
+  // El agente de Laudus corre en el PC de Jose y a veces se pega unos minutos: se espera hasta ~3 min (18-12).
+  for (let i = 0; i < 90; i++) {
+    const t = i * 2;
+    msg(elMsg, 'info', t < 20 ? `Consultando Laudus… (${t} s)`
+      : `Laudus está lento, sigo esperando… (${t} s). No vuelvas a cargar: la respuesta llega sola.`);
     await new Promise(r => setTimeout(r, 2000));
     const r = await rpc('wms_laudus_leer', { p_pedido: id });
     if (r.estado === 'ok') { elMsg.innerHTML = ''; return r; }
     if (r.estado === 'error') throw new Error(r.error || 'Error en Laudus');
   }
-  throw new Error('Laudus no respondió (el agente puede estar apagado). Puedes ingresar las líneas a mano.');
+  throw new Error('Laudus no respondió en 3 minutos: el agente en el PC de Jose está apagado o pegado. Avísale a Jose, o ingresa las líneas a mano.');
 }
 
 function txtDocs(ds) {
